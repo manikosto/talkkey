@@ -8,6 +8,28 @@
 
     <!-- Latest version -->
     <item>
+      <title>Version 2.35</title>
+      <sparkle:version>2.35</sparkle:version>
+      <sparkle:shortVersionString>2.35</sparkle:shortVersionString>
+      <pubDate>Sat, 05 Dec 2026 22:45:00 +0000</pubDate>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+        <h2>What's New in 2.35</h2>
+        <ul>
+          <li><b>Parakeet: faster, more accurate dictation.</b> A new on-device speech model turns a few seconds of speech into text in about a tenth of a second, where Whisper Turbo took 1.5–3 seconds, and tells Russian from English by itself</li>
+          <li>Already using Whisper? Nothing changes until you choose — open Settings → Speech model and click Parakeet (470 MB, Apple silicon)</li>
+          <li>A simpler model list: one card, a short line per model, a progress bar with cancel</li>
+          <li>A translate key on Parakeet or Turbo now translates the text after transcribing it, instead of silently skipping the translation to English</li>
+        </ul>
+      ]]></description>
+      <enclosure
+          url="https://github.com/manikosto/talkkey/releases/download/v2.35/TalkKey.zip"
+          sparkle:edSignature="I80In9AM0ts3Iyvcs9ZAW72YpcXPfRi4jm75aH0fD3LRrmMAyuYt8L+SOTIC95ujZPFPaDB7rporg1+ZvefmCQ=="
+          length="15196662"
+          type="application/octet-stream"/>
+    </item>
+
+    <item>
       <title>Version 2.34</title>
       <sparkle:version>2.34</sparkle:version>
       <sparkle:shortVersionString>2.34</sparkle:shortVersionString>
