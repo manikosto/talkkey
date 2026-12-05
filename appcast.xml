@@ -8,6 +8,28 @@
 
     <!-- Latest version -->
     <item>
+      <title>Version 2.36</title>
+      <sparkle:version>2.36</sparkle:version>
+      <sparkle:shortVersionString>2.36</sparkle:shortVersionString>
+      <pubDate>Sat, 05 Dec 2026 23:58:00 +0000</pubDate>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+        <h2>What's New in 2.36</h2>
+        <ul>
+          <li><b>A lighter, simpler look.</b> Light sidebar, softer cards and quieter colours throughout</li>
+          <li>Speech models in one clean list, with Parakeet recommended</li>
+          <li>Settings tidied: translation options in one place, setup hints only when something is missing</li>
+          <li>History as a single list with Clear all</li>
+        </ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/manikosto/talkkey/releases/download/v2.36/TalkKey.zip"
+        sparkle:edSignature="H/LNKjZVYV8bLNIkIVwRsDkiluQeSn7jGDt+frKRpjaqRAQgdS+Qfpxm7OVfNSqZEwJTLdBhkx4SZQSUa1AVDg=="
+        length="15192074"
+        type="application/octet-stream"
+      />
+    </item>
+    <item>
       <title>Version 2.35</title>
       <sparkle:version>2.35</sparkle:version>
       <sparkle:shortVersionString>2.35</sparkle:shortVersionString>
