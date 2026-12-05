@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// The dark rail down the left of the main window. Deliberately kept dark
-/// against the light content area — it carries the app's identity and keeps
-/// navigation visually separate from the page you are reading.
+/// The quiet rail down the left of the main window: soft grey, the current
+/// page a white pill.
 struct SidebarView: View {
     @Binding var selectedTab: Int
     let namespace: Namespace.ID
@@ -15,13 +14,13 @@ struct SidebarView: View {
                 .padding(.top, 44)      // clears the traffic lights
                 .padding(.bottom, 24)
 
-            SidebarButton(title: "Home", icon: "house.fill",
+            SidebarButton(title: "Home", icon: "house",
                           isSelected: selectedTab == 0, namespace: namespace) { onSelect(0) }
-            SidebarButton(title: "History", icon: "clock.fill",
+            SidebarButton(title: "History", icon: "clock",
                           isSelected: selectedTab == 1, namespace: namespace) { onSelect(1) }
-            SidebarButton(title: "Dictionary", icon: "character.book.closed.fill",
+            SidebarButton(title: "Dictionary", icon: "character.book.closed",
                           isSelected: selectedTab == 2, namespace: namespace) { onSelect(2) }
-            SidebarButton(title: "Settings", icon: "gearshape.fill",
+            SidebarButton(title: "Settings", icon: "gearshape",
                           isSelected: selectedTab == 3, namespace: namespace) { onSelect(3) }
 
             Spacer()
@@ -32,7 +31,9 @@ struct SidebarView: View {
         }
         .frame(width: 216)
         .background(Theme.sidebarBackground)
-        .environment(\.colorScheme, .dark)
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(Theme.sidebarDivider).frame(width: 1)
+        }
     }
 
     private var logo: some View {
@@ -58,13 +59,12 @@ struct SidebarView: View {
                 .foregroundColor(Theme.sidebarText)
 
             if LicenseManager.shared.isPro {
-                Text("PRO")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundColor(.black)
+                Text("Pro")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(Theme.accentOrange)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(Color.yellow)
-                    .cornerRadius(4)
+                    .background(Capsule().fill(Theme.accentOrange.opacity(0.12)))
             }
         }
     }
@@ -110,13 +110,14 @@ struct SidebarButton: View {
                 Spacer()
             }
             .foregroundColor(isSelected ? Theme.sidebarText
-                                        : (isHovering ? Color.white.opacity(0.75) : Theme.sidebarTextDim))
+                                        : (isHovering ? Theme.sidebarText : Theme.sidebarTextDim))
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
             .background {
                 if isSelected {
                     RoundedRectangle(cornerRadius: 8)
                         .fill(Theme.sidebarSelection)
+                        .shadow(color: .black.opacity(0.06), radius: 3, y: 1)
                         .matchedGeometryEffect(id: "tab-pill", in: namespace)
                 } else if isHovering {
                     RoundedRectangle(cornerRadius: 8)

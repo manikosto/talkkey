@@ -54,15 +54,14 @@ struct HotkeySetupCard: View {
 
     private var columnHeader: some View {
         HStack(spacing: 10) {
-            Text("KEY").frame(width: 132, alignment: .leading)
-            Text("DOES").frame(width: 140, alignment: .leading)
-            Text("LANGUAGE").frame(width: 132, alignment: .leading)
-            Text("MODEL").frame(width: 158, alignment: .leading)
+            Text("Key").frame(width: 132, alignment: .leading)
+            Text("Does").frame(width: 140, alignment: .leading)
+            Text("Language").frame(width: 132, alignment: .leading)
+            Text("Model").frame(width: 158, alignment: .leading)
             Spacer(minLength: 0)
         }
-        .font(.system(size: 9, weight: .semibold, design: .monospaced))
-        .tracking(1)
-        .foregroundColor(Theme.textQuaternary)
+        .font(.system(size: 11))
+        .foregroundColor(Theme.textTertiary)
         .padding(.horizontal, 14)
         .padding(.top, 12)
         .padding(.bottom, 8)
@@ -74,16 +73,19 @@ struct HotkeySetupCard: View {
 
         return HStack(spacing: 10) {
             HStack(spacing: 12) {
-                ZStack {
-                    Circle().fill(tint(for: mode).opacity(0.16)).frame(width: 32, height: 32)
-                    Image(systemName: icon(for: mode))
-                        .font(.system(size: 14))
-                        .foregroundColor(tint(for: mode))
-                }
+                Image(systemName: icon(for: mode))
+                    .font(.system(size: 13))
+                    .foregroundColor(Theme.textTertiary)
+                    .frame(width: 20)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(key.displayName)
-                        .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundColor(Theme.textPrimary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.card))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.cardBorder, lineWidth: 1))
+                        .shadow(color: .black.opacity(0.05), radius: 0, y: 1)
                     if locked {
                         Text("Pro")
                             .font(.system(size: 9, weight: .bold))
@@ -102,8 +104,9 @@ struct HotkeySetupCard: View {
                 }
             }
             .pickerStyle(.menu)
+                                .buttonStyle(.borderless)
             .labelsHidden()
-            .frame(width: 140)
+            .frame(width: 140, alignment: .leading)
 
             if mode == .translateText {
                 // This key's language slot is the *target*: the source is
@@ -115,8 +118,9 @@ struct HotkeySetupCard: View {
                     }
                 }
                 .pickerStyle(.menu)
+                                .buttonStyle(.borderless)
                 .labelsHidden()
-                .frame(width: 132)
+                .frame(width: 132, alignment: .leading)
 
                 Text("No model — works on typed text")
                     .font(.system(size: 11))
@@ -130,8 +134,9 @@ struct HotkeySetupCard: View {
                     }
                 }
                 .pickerStyle(.menu)
+                                .buttonStyle(.borderless)
                 .labelsHidden()
-                .frame(width: 132)
+                .frame(width: 132, alignment: .leading)
 
                 Picker("", selection: modelBinding(for: key)) {
                     Text("Main model").tag("")
@@ -140,8 +145,9 @@ struct HotkeySetupCard: View {
                     }
                 }
                 .pickerStyle(.menu)
+                                .buttonStyle(.borderless)
                 .labelsHidden()
-                .frame(width: 158)
+                .frame(width: 158, alignment: .leading)
             }
 
             Spacer(minLength: 0)
@@ -194,10 +200,6 @@ struct HotkeySetupCard: View {
     @ViewBuilder
     private var hints: some View {
         VStack(alignment: .leading, spacing: 7) {
-            hint("Set two keys to Paste with different languages to dictate in either language without changing settings.")
-
-            hint("Translate text: type in your own language, tap the key, and the text in the field is replaced with the translation before you send it. Select part of the text to translate just that.")
-
             if let translateKey = HotkeyOption.allCases.first(where: {
                 settings.action(for: $0) == .translation
             }), let model = settings.modelOverride(for: translateKey),
@@ -208,8 +210,6 @@ struct HotkeySetupCard: View {
             if !HotkeyOption.allCases.contains(where: { settings.action(for: $0) == .directPaste }) {
                 hint("No key is set to Paste — nothing will type straight to the cursor.", warning: true)
             }
-
-            hint("Naming a language is more accurate than auto-detect, and prevents the occasional wrong-language translation.")
         }
     }
 

@@ -110,7 +110,8 @@ struct HomeTab: View {
                     LicenseCard(license: license)
                 }
 
-                // Quick setup
+                // Permissions — shown only while something is still missing
+                if !appState.hasMicrophonePermission || !appState.hasAccessibilityPermission {
                 VStack(alignment: .leading, spacing: 14) {
                     SectionHeader(title: "Setup", icon: "checkmark.shield.fill")
 
@@ -136,10 +137,11 @@ struct HomeTab: View {
                         }
                     }
                 }
+                }
 
                 // Weekly Stats
                 VStack(alignment: .leading, spacing: 14) {
-                    SectionHeader(title: "This Week", icon: "chart.bar.fill")
+                    SectionHeader(title: "This week", icon: "chart.bar.fill")
                     WeeklyStatsCard()
                 }
 
@@ -151,7 +153,7 @@ struct HomeTab: View {
 
                 // Test input
                 VStack(alignment: .leading, spacing: 14) {
-                    SectionHeader(title: "Test Input", icon: "text.cursor")
+                    SectionHeader(title: "Try it", icon: "text.cursor")
                     TestInputCard()
                 }
 
@@ -186,15 +188,18 @@ struct HistoryTab: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HStack {
-                    Text("\(history.items.count) items")
+                    Text("History")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(Theme.textPrimary)
+                    Text("\(history.items.count)")
                         .font(.system(size: 12))
                         .foregroundColor(Theme.textTertiary)
                     Spacer()
-                    Button("Clear All") {
+                    Button("Clear all") {
                         history.clear()
                     }
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(Theme.accentRed.opacity(0.7))
+                    .foregroundColor(Theme.textTertiary)
                     .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 32)
@@ -203,11 +208,17 @@ struct HistoryTab: View {
                 .frame(maxWidth: 760)
 
                 ScrollView {
-                    LazyVStack(spacing: 8) {
-                        ForEach(history.items) { item in
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(history.items.enumerated()), id: \.element.id) { index, item in
+                            if index > 0 {
+                                Rectangle().fill(Theme.divider).frame(height: 1).padding(.leading, 16)
+                            }
                             HistoryItemRow(item: item)
                         }
                     }
+                    .background(RoundedRectangle(cornerRadius: 14).fill(Theme.card))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.cardBorder, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
                     .padding(.horizontal, 32)
                     .padding(.bottom, 24)
                     .frame(maxWidth: 760)
@@ -245,15 +256,10 @@ struct HistoryItemRow: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color.white.opacity(isHovering ? 0.08 : 0.05))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(Theme.cardBorder, lineWidth: 1)
-                )
-        )
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(isHovering ? Theme.subtleFill : Color.clear)
+        .contentShape(Rectangle())
         .onHover { isHovering = $0 }
     }
 
@@ -303,36 +309,31 @@ struct LicenseCard: View {
     }
 
     private var licenseIcon: some View {
-        ZStack {
-            Circle()
-                .fill(license.isPro ? Theme.accentYellow.opacity(0.2) : Color.gray.opacity(0.2))
-                .frame(width: 36, height: 36)
-            Image(systemName: license.isPro ? "crown.fill" : "person.fill")
-                .font(.system(size: 16))
-                .foregroundColor(license.isPro ? Theme.accentYellow : .gray)
-        }
+        Image(systemName: license.isPro ? "crown.fill" : "person.fill")
+                    .font(.system(size: 13))
+                    .foregroundColor(Theme.textTertiary)
+                    .frame(width: 20)
     }
 
     private var licenseInfo: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Text(license.isPro ? "Pro" : "Free")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(Theme.textPrimary)
                 if license.isPro {
-                    Text("ACTIVE")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 6)
+                    Text("Active")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(Theme.accentGreen)
+                        .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(Theme.accentYellow)
-                        .cornerRadius(4)
+                        .background(Capsule().fill(Theme.accentGreen.opacity(0.1)))
                 }
             }
             if license.isPro {
                 Text("All features unlocked")
                     .font(.system(size: 11))
-                    .foregroundColor(Theme.accentGreen)
+                    .foregroundColor(Theme.textTertiary)
             } else {
                 Text("\(license.dailyTranscriptionsUsed)/\(LicenseManager.freeTranscriptionsPerDay) used today")
                     .font(.system(size: 11))
@@ -347,7 +348,7 @@ struct LicenseCard: View {
             Button(action: { license.deactivateLicense() }) {
                 Text("Deactivate")
                     .font(.system(size: 12))
-                    .foregroundColor(Theme.accentRed.opacity(0.7))
+                    .foregroundColor(Theme.textTertiary)
             }
             .buttonStyle(.plain)
         } else {
@@ -502,7 +503,7 @@ struct LicenseCard: View {
             .fill(Theme.card)
             .overlay(
                 RoundedRectangle(cornerRadius: 14)
-                    .stroke(license.isPro ? Theme.accentYellow.opacity(0.3) : Theme.cardBorder, lineWidth: 1)
+                    .stroke(Theme.cardBorder, lineWidth: 1)
             )
     }
 
@@ -630,7 +631,7 @@ struct SettingsTab: View {
             VStack(alignment: .leading, spacing: 24) {
                 // Transcription Mode
                 VStack(alignment: .leading, spacing: 12) {
-                    SectionHeader(title: "Transcription Mode", icon: "waveform.circle.fill")
+                    SectionHeader(title: "Mode", icon: "waveform.circle.fill")
 
                     TranscriptionModeSelector(
                         settings: settings,
@@ -652,6 +653,7 @@ struct SettingsTab: View {
                                     }
                                 }
                                 .pickerStyle(.menu)
+                                .buttonStyle(.borderless)
                                 .frame(width: 140)
                             }
                         }
@@ -671,6 +673,7 @@ struct SettingsTab: View {
                                     }
                                 }
                                 .pickerStyle(.menu)
+                                .buttonStyle(.borderless)
                                 .frame(width: 180)
                             }
 
@@ -685,14 +688,10 @@ struct SettingsTab: View {
                                 .padding(.leading, 58)
 
                             HStack(spacing: 12) {
-                                ZStack {
-                                    Circle()
-                                        .fill(Theme.accentGreen.opacity(0.16))
-                                        .frame(width: 32, height: 32)
-                                    Image(systemName: "doc.on.clipboard")
-                                        .font(.system(size: 14))
-                                        .foregroundColor(Theme.accentGreen)
-                                }
+                                Image(systemName: "doc.on.clipboard")
+                    .font(.system(size: 13))
+                    .foregroundColor(Theme.textTertiary)
+                    .frame(width: 20)
 
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Always copy to clipboard")
@@ -715,182 +714,53 @@ struct SettingsTab: View {
                     }
                 }
 
-                // Hotkeys
-                VStack(alignment: .leading, spacing: 12) {
-                    SectionHeader(title: "Hotkeys", icon: "keyboard.fill")
+                // Translation: where translate keys send the text, and how
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionHeader(title: "Translation", icon: "globe")
 
                     SettingsCard {
                         VStack(spacing: 0) {
-                            SettingRow(icon: "bolt.fill", title: "Direct Paste", color: Theme.accentGreen) {
-                                Picker("", selection: $settings.selectedHotkey) {
-                                    ForEach(HotkeyOption.allCases) { option in
-                                        Text(option.displayName).tag(option)
-                                    }
-                                }
-                                .pickerStyle(.menu)
-                                .frame(width: 120)
-                            }
-
-                            Divider()
-                                .background(Theme.cardBorder)
-                                .padding(.leading, 58)
-
-                            // Review Mode (Pro only)
-                            HStack(spacing: 12) {
-                                ZStack {
-                                    Circle()
-                                        .fill(Theme.accentPurple.opacity(0.2))
-                                        .frame(width: 32, height: 32)
-                                    Image(systemName: "wand.and.stars")
-                                        .font(.system(size: 14))
-                                        .foregroundColor(Theme.accentPurple)
-                                }
-
-                                Text("Review Mode")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundColor(Theme.textPrimary)
-
-                                if !LicenseManager.shared.isPro {
-                                    Text("PRO")
-                                        .font(.system(size: 8, weight: .bold))
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 4)
-                                        .padding(.vertical, 2)
-                                        .background(Theme.accentYellow)
-                                        .cornerRadius(3)
-                                }
-
-                                Spacer()
-
-                                Picker("", selection: $settings.secondaryHotkey) {
-                                    ForEach(HotkeyOption.allCases) { option in
-                                        Text(option.displayName).tag(option)
-                                    }
-                                }
-                                .pickerStyle(.menu)
-                                .frame(width: 120)
-                                .disabled(!LicenseManager.shared.isPro)
-                                .opacity(LicenseManager.shared.isPro ? 1 : 0.5)
-                            }
-                            .padding(14)
-
-                            Divider()
-                                .background(Theme.cardBorder)
-                                .padding(.leading, 58)
-
-                            // Translation row (Pro only)
-                            HStack(spacing: 12) {
-                                ZStack {
-                                    Circle()
-                                        .fill(Theme.accentBlue.opacity(0.2))
-                                        .frame(width: 32, height: 32)
-                                    Image(systemName: "globe")
-                                        .font(.system(size: 14))
-                                        .foregroundColor(Theme.accentBlue)
-                                }
-
-                                Text("Translate")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundColor(Theme.textPrimary)
-
-                                Text("Fn")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundColor(Theme.accentBlue)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(Theme.accentBlue.opacity(0.2))
-                                    .cornerRadius(4)
-
-                                if !LicenseManager.shared.isPro {
-                                    Text("PRO")
-                                        .font(.system(size: 8, weight: .bold))
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 4)
-                                        .padding(.vertical, 2)
-                                        .background(Theme.accentYellow)
-                                        .cornerRadius(3)
-                                }
-
-                                Spacer()
-
+                            SettingRow(icon: "globe", title: "Translate to", color: Theme.accentBlue) {
                                 Picker("", selection: $settings.targetLanguage) {
                                     ForEach(TranslationLanguage.allCases) { lang in
-                                        Text("\(lang.flag) \(lang.displayName)")
-                                            .tag(lang)
+                                        Text("\(lang.flag) \(lang.displayName)").tag(lang)
                                     }
                                 }
                                 .pickerStyle(.menu)
-                                .frame(width: 150)
+                                .buttonStyle(.borderless)
+                                .labelsHidden()
+                                .fixedSize()
                                 .disabled(!LicenseManager.shared.isPro)
                                 .opacity(LicenseManager.shared.isPro ? 1 : 0.5)
                             }
-                            .padding(14)
 
-                            Divider()
-                                .background(Theme.cardBorder)
-                                .padding(.leading, 58)
+                            Divider().background(Theme.divider).padding(.leading, 48)
 
-                            // On-device translation (macOS 15+)
                             HStack(spacing: 12) {
-                                ZStack {
-                                    Circle()
-                                        .fill(Theme.accentCyan.opacity(0.2))
-                                        .frame(width: 32, height: 32)
-                                    Image(systemName: "lock.laptopcomputer")
-                                        .font(.system(size: 14))
-                                        .foregroundColor(Theme.accentCyan)
-                                }
-
+                                Image(systemName: "lock.laptopcomputer")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(Theme.textTertiary)
+                                    .frame(width: 20)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Translate on this Mac")
-                                        .font(.system(size: 13, weight: .medium))
+                                        .font(.system(size: 13))
                                         .foregroundColor(Theme.textPrimary)
                                     Text(onDeviceTranslationHint)
                                         .font(.system(size: 11))
                                         .foregroundColor(Theme.textTertiary)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
-
                                 Spacer()
-
                                 Toggle("", isOn: $settings.onDeviceTranslationEnabled)
                                     .toggleStyle(.switch)
                                     .labelsHidden()
                                     .disabled(!onDeviceTranslationSupported)
                             }
-                            .padding(14)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
                             .opacity(onDeviceTranslationSupported ? 1 : 0.55)
                         }
                     }
-
-                    // Hotkey descriptions
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(Theme.accentGreen)
-                                .frame(width: 6, height: 6)
-                            Text("Direct Paste: Transcribes and pastes immediately")
-                                .font(.system(size: 11))
-                                .foregroundColor(Theme.textSecondary)
-                        }
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(Theme.accentPurple)
-                                .frame(width: 6, height: 6)
-                            Text("Review Mode: Opens window to edit and restyle text")
-                                .font(.system(size: 11))
-                                .foregroundColor(Theme.textSecondary)
-                        }
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(Theme.accentBlue)
-                                .frame(width: 6, height: 6)
-                            Text("Translate: Transcribes and translates to selected language")
-                                .font(.system(size: 11))
-                                .foregroundColor(Theme.textSecondary)
-                        }
-                    }
-                    .padding(.horizontal, 4)
                 }
 
                 // Upgrade to Pro (only for free users)
@@ -901,14 +771,10 @@ struct SettingsTab: View {
                         SettingsCard {
                             VStack(spacing: 12) {
                                 HStack(spacing: 12) {
-                                    ZStack {
-                                        Circle()
-                                            .fill(Theme.accentYellow.opacity(0.2))
-                                            .frame(width: 36, height: 36)
-                                        Image(systemName: "crown.fill")
-                                            .font(.system(size: 16))
-                                            .foregroundColor(Theme.accentYellow)
-                                    }
+                                    Image(systemName: "crown.fill")
+                    .font(.system(size: 13))
+                    .foregroundColor(Theme.textTertiary)
+                    .frame(width: 20)
 
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("Unlock Pro Features")
@@ -1054,24 +920,21 @@ struct SettingRow<Content: View>: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(color.opacity(0.2))
-                    .frame(width: 32, height: 32)
-                Image(systemName: icon)
-                    .font(.system(size: 14))
-                    .foregroundColor(color)
-            }
+            Image(systemName: icon)
+                .font(.system(size: 13))
+                .foregroundColor(Theme.textTertiary)
+                .frame(width: 20)
 
             Text(title)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 13))
                 .foregroundColor(Theme.textPrimary)
 
             Spacer()
 
             content
         }
-        .padding(14)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 }
 
@@ -1106,16 +969,16 @@ struct HeroSection: View {
                             endPoint: .bottomTrailing
                         )
                     )
-                    .frame(width: 100, height: 100)
-                    .overlay(Circle().stroke(statusColor.opacity(0.45), lineWidth: 2))
-                    .shadow(color: statusColor.opacity(0.22), radius: 18, y: 6)
+                    .frame(width: 84, height: 84)
+                    .overlay(Circle().stroke(statusColor.opacity(0.25), lineWidth: 1.5))
+                    .shadow(color: statusColor.opacity(0.14), radius: 16, y: 6)
                     .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
 
                 if isModelLoading {
-                    Spinner(size: 34, color: statusColor, lineWidth: 3)
+                    Spinner(size: 28, color: statusColor, lineWidth: 2.5)
                 } else {
                     Image(systemName: statusIcon)
-                        .font(.system(size: 40, weight: .medium))
+                        .font(.system(size: 32, weight: .medium))
                         .foregroundStyle(
                             LinearGradient(colors: [statusColor, statusColor.opacity(0.7)], startPoint: .top, endPoint: .bottom)
                         )
@@ -1127,7 +990,7 @@ struct HeroSection: View {
 
             VStack(spacing: 6) {
                 Text(statusText)
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                    .font(.system(size: 22, weight: .semibold, design: .rounded))
                     .foregroundColor(Theme.textPrimary)
                 Text(statusSubtext)
                     .font(.system(size: 13))
@@ -1142,13 +1005,13 @@ struct HeroSection: View {
         Circle()
             .fill(
                 RadialGradient(
-                    colors: [statusColor.opacity(0.4), statusColor.opacity(0)],
+                    colors: [statusColor.opacity(0.22), statusColor.opacity(0)],
                     center: .center,
                     startRadius: 30,
                     endRadius: 80
                 )
             )
-            .frame(width: 160, height: 160)
+            .frame(width: 140, height: 140)
             .blur(radius: 20)
     }
 
@@ -1200,19 +1063,14 @@ struct HeroSection: View {
 
 struct SectionHeader: View {
     let title: String
+    /// Kept for call sites; headings are plain text now.
     let icon: String
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 13))
-                .foregroundColor(Theme.textSecondary)
-            Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(Theme.textSecondary)
-                .textCase(.uppercase)
-                .tracking(1)
-        }
+        Text(title)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundColor(Theme.textPrimary)
+            .padding(.leading, 2)
     }
 }
 
@@ -1301,14 +1159,10 @@ struct PermissionCard: View {
     var body: some View {
         Button(action: { if !isGranted { action() } }) {
             HStack(spacing: 10) {
-                ZStack {
-                    Circle()
-                        .fill(isGranted ? Theme.accentGreen.opacity(0.2) : color.opacity(0.2))
-                        .frame(width: 32, height: 32)
-                    Image(systemName: isGranted ? "checkmark" : icon)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(isGranted ? Theme.accentGreen : color)
-                }
+                Image(systemName: isGranted ? "checkmark" : icon)
+                    .font(.system(size: 13))
+                    .foregroundColor(Theme.textTertiary)
+                    .frame(width: 20)
 
                 Text(title)
                     .font(.system(size: 13, weight: .medium))
@@ -1397,14 +1251,10 @@ struct HowToUseCard: View {
             : settings.languageOverride(for: key)?.displayName
 
         return HStack(spacing: 10) {
-            ZStack {
-                Circle()
-                    .fill(tint(for: mode).opacity(0.2))
-                    .frame(width: 32, height: 32)
-                Image(systemName: icon(for: mode))
-                    .font(.system(size: 14))
-                    .foregroundColor(tint(for: mode))
-            }
+            Image(systemName: icon(for: mode))
+                    .font(.system(size: 13))
+                    .foregroundColor(Theme.textTertiary)
+                    .frame(width: 20)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -1412,12 +1262,13 @@ struct HowToUseCard: View {
                         .foregroundColor(Theme.textPrimary)
                         .font(.system(size: 13, weight: .medium))
                     Text(key.displayName)
-                        .foregroundColor(tint(for: mode))
-                        .font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, 8)
+                        .foregroundColor(Theme.textPrimary)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(tint(for: mode).opacity(0.16))
-                        .cornerRadius(4)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(Theme.card))
+                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.cardBorder, lineWidth: 1))
+                        .shadow(color: .black.opacity(0.05), radius: 0, y: 1)
                     if let language {
                         Text(language)
                             .foregroundColor(Theme.textSecondary)
@@ -1495,22 +1346,23 @@ struct TranscriptionModeSelector: View {
                                             .cornerRadius(3)
                                     }
                                 }
-                                .foregroundColor(transcriptionMode == mode ? .white : Theme.textSecondary)
+                                .foregroundColor(transcriptionMode == mode ? Theme.textPrimary : Theme.textTertiary)
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
+                                .padding(.vertical, 8)
                                 .background(
                                     RoundedRectangle(cornerRadius: 8)
-                                        .fill(transcriptionMode == mode ? Theme.subtleFillStrong : Color.clear)
+                                        .fill(transcriptionMode == mode ? Theme.card : Color.clear)
+                                        .shadow(color: .black.opacity(transcriptionMode == mode ? 0.08 : 0), radius: 3, y: 1)
                                 )
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                         }
                     }
-                    .padding(6)
+                    .padding(3)
                     .background(
                         RoundedRectangle(cornerRadius: 10)
-                            .fill(Theme.card)
+                            .fill(Theme.subtleFill)
                     )
                     .padding(10)
 
@@ -1541,14 +1393,10 @@ struct TranscriptionModeSelector: View {
                     VStack(spacing: 0) {
                         HStack {
                             HStack(spacing: 12) {
-                                ZStack {
-                                    Circle()
-                                        .fill(Theme.accentBlue.opacity(0.2))
-                                        .frame(width: 32, height: 32)
-                                    Image(systemName: appState.hasAPIKey ? "checkmark" : "key.fill")
-                                        .font(.system(size: 14))
-                                        .foregroundColor(Theme.accentBlue)
-                                }
+                                Image(systemName: appState.hasAPIKey ? "checkmark" : "key.fill")
+                    .font(.system(size: 13))
+                    .foregroundColor(Theme.textTertiary)
+                    .frame(width: 20)
 
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("OpenAI API Key")
@@ -1694,7 +1542,7 @@ struct TestInputCard: View {
                     .cornerRadius(10)
                     .overlay(
                         RoundedRectangle(cornerRadius: 10)
-                            .stroke(isFocused ? Theme.accentPurple.opacity(0.5) : Theme.subtleFillStrong, lineWidth: 1)
+                            .stroke(isFocused ? Theme.accentBlue.opacity(0.35) : Theme.subtleFillStrong, lineWidth: 1)
                     )
             }
 
@@ -1735,14 +1583,10 @@ struct MicrophoneTestRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(testService.isTesting ? Theme.accentGreen.opacity(0.2) : Theme.accentCyan.opacity(0.2))
-                    .frame(width: 32, height: 32)
-                Image(systemName: testService.isTesting ? "waveform" : "mic.badge.plus")
-                    .font(.system(size: 14))
-                    .foregroundColor(testService.isTesting ? Theme.accentGreen : Theme.accentCyan)
-            }
+            Image(systemName: testService.isTesting ? "waveform" : "mic.badge.plus")
+                    .font(.system(size: 13))
+                    .foregroundColor(Theme.textTertiary)
+                    .frame(width: 20)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Test Microphone")
@@ -1771,11 +1615,10 @@ struct MicrophoneTestRow: View {
             Button(action: { testService.toggleTest() }) {
                 Text(testService.isTesting ? "Stop" : "Test")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(testService.isTesting ? Theme.accentRed : .white)
+                    .foregroundColor(testService.isTesting ? Theme.accentRed : Theme.textPrimary)
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(testService.isTesting ? Theme.accentRed.opacity(0.2) : Theme.accentCyan)
-                    .cornerRadius(6)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(testService.isTesting ? Theme.accentRed.opacity(0.1) : Theme.subtleFill))
             }
             .buttonStyle(.plain)
         }
@@ -1791,6 +1634,17 @@ struct MicrophoneTestRow: View {
 class MainWindowController: NSObject, NSWindowDelegate {
     static let shared = MainWindowController()
     private var window: NSWindow?
+
+    /// Debug: draws the window's current contents into a PNG (no screen
+    /// recording permission needed — the view renders itself).
+    func snapshot(to path: String, height: CGFloat? = nil) {
+        guard let window, let view = window.contentView else { return }
+        if let height { window.setContentSize(NSSize(width: 1060, height: height)) }
+        view.layoutSubtreeIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
 
     var isWindowVisible: Bool {
         window?.isVisible ?? false

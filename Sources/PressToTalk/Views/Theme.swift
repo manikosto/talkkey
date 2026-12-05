@@ -1,6 +1,8 @@
 import SwiftUI
 
-/// Colours for the two-tone main window: a dark sidebar against light content.
+/// Colours for the main window: light throughout — a soft grey sidebar beside
+/// a near-white page, white cards with hairlines, colour only where it means
+/// something.
 ///
 /// The floating control bar and toast keep their own dark glass palette — they
 /// sit over arbitrary desktop content, not over this window.
@@ -8,13 +10,13 @@ enum Theme {
 
     // MARK: Content (light)
 
-    static let contentBackground = Color(red: 0.965, green: 0.965, blue: 0.972)
+    static let contentBackground = Color(red: 0.982, green: 0.982, blue: 0.986)
     static let contentBackgroundAlt = Color(red: 0.94, green: 0.94, blue: 0.95)
 
     /// Cards sit slightly above the page, so they are pure white with a hairline.
     static let card = Color.white
-    static let cardBorder = Color.black.opacity(0.08)
-    static let divider = Color.black.opacity(0.07)
+    static let cardBorder = Color.black.opacity(0.065)
+    static let divider = Color.black.opacity(0.055)
 
     /// Low-contrast fill for inputs, chips and inactive tracks.
     static let subtleFill = Color.black.opacity(0.045)
@@ -37,13 +39,13 @@ enum Theme {
     static let accentCyan = Color(red: 0.05, green: 0.47, blue: 0.60)
     static let accentYellow = Color(red: 0.68, green: 0.50, blue: 0.02)
 
-    // MARK: Sidebar (dark)
+    // MARK: Sidebar (light)
 
-    static let sidebarBackground = Color(red: 0.075, green: 0.078, blue: 0.105)
-    static let sidebarText = Color.white
-    static let sidebarTextDim = Color.white.opacity(0.5)
-    static let sidebarTextFaint = Color.white.opacity(0.3)
-    static let sidebarSelection = Color.white.opacity(0.13)
-    static let sidebarHover = Color.white.opacity(0.06)
-    static let sidebarDivider = Color.white.opacity(0.08)
+    static let sidebarBackground = Color(red: 0.955, green: 0.955, blue: 0.962)
+    static let sidebarText = ink
+    static let sidebarTextDim = ink.opacity(0.62)
+    static let sidebarTextFaint = ink.opacity(0.38)
+    static let sidebarSelection = Color.white
+    static let sidebarHover = Color.black.opacity(0.04)
+    static let sidebarDivider = Color.black.opacity(0.06)
 }

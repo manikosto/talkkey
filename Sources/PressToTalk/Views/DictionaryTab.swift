@@ -54,14 +54,10 @@ struct DictionaryTab: View {
             SettingsCard {
                 VStack(spacing: 0) {
                     HStack(spacing: 12) {
-                        ZStack {
-                            Circle()
-                                .fill(Theme.accentPurple.opacity(0.2))
-                                .frame(width: 32, height: 32)
-                            Image(systemName: "wand.and.sparkles")
-                                .font(.system(size: 14))
-                                .foregroundColor(Theme.accentPurple)
-                        }
+                        Image(systemName: "wand.and.sparkles")
+                    .font(.system(size: 13))
+                    .foregroundColor(Theme.textTertiary)
+                    .frame(width: 20)
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Custom vocabulary")
@@ -85,14 +81,10 @@ struct DictionaryTab: View {
                         .padding(.leading, 58)
 
                     HStack(spacing: 12) {
-                        ZStack {
-                            Circle()
-                                .fill(Theme.accentCyan.opacity(0.2))
-                                .frame(width: 32, height: 32)
-                            Image(systemName: "text.magnifyingglass")
-                                .font(.system(size: 14))
-                                .foregroundColor(Theme.accentCyan)
-                        }
+                        Image(systemName: "text.magnifyingglass")
+                    .font(.system(size: 13))
+                    .foregroundColor(Theme.textTertiary)
+                    .frame(width: 20)
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Fix near-misses")

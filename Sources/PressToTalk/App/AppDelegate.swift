@@ -87,6 +87,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let environment = ProcessInfo.processInfo.environment
         //   TALKKEY_RENDER_MODELS=<png>     renders Settings' model list and the
         //     first-launch banner to an image
+        //   TALKKEY_SNAPSHOT_DIR=<dir>      photographs every tab of the main
+        //     window into <dir>/tab-N.png
+        if let dir = environment["TALKKEY_SNAPSHOT_DIR"] {
+            let tabs = ["showLicenseKeyInput", "switchToHistory", "switchToDictionary", "switchToSettings"]
+            let height = CGFloat(Double(environment["TALKKEY_SNAPSHOT_HEIGHT"] ?? "") ?? 900)
+            for (index, name) in tabs.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0 + Double(index) * 1.5) {
+                    MainWindowController.shared.show()
+                    NotificationCenter.default.post(name: .init(name), object: nil)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0 + Double(index) * 1.5) {
+                    MainWindowController.shared.snapshot(to: "\(dir)/tab-\(index).png", height: height)
+                    if index == tabs.count - 1 { DebugLog.append("SNAPSHOT done") }
+                }
+            }
+        }
         if let png = environment["TALKKEY_RENDER_MODELS"] {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                 if environment["TALKKEY_RENDER_DOWNLOADING"] != nil {
