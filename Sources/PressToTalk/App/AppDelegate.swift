@@ -46,6 +46,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 } catch {
                     print("Failed to auto-load model: \(error)")
                 }
+            } else if !localService.hasAnyModel && SettingsManager.shared.offlineModeEnabled {
+                // A fresh install: fetch the recommended model (Parakeet on Apple
+                // silicon) right away, so dictation works without a setup step.
+                localService.ensureDefaultModel()
             }
         }
 
@@ -78,7 +82,54 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Debug hooks, for testing without a keyboard:
         //   TALKKEY_TRANSLATE_FIELD=<lang>  translates whatever is focused
         //   TALKKEY_TRANSLATE_TEXT=<text>   translates the text and prints it
+        //   TALKKEY_TRANSCRIBE_FILE=<path>  transcribes the file with the selected
+        //     model (or TALKKEY_TRANSCRIBE_MODEL), downloading it if needed
         let environment = ProcessInfo.processInfo.environment
+        //   TALKKEY_RENDER_MODELS=<png>     renders Settings' model list and the
+        //     first-launch banner to an image
+        if let png = environment["TALKKEY_RENDER_MODELS"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                if environment["TALKKEY_RENDER_DOWNLOADING"] != nil {
+                    let service = LocalTranscriptionService.shared
+                    service.busyModel = LocalTranscriptionService.parakeetModel
+                    service.isDownloading = true
+                    service.downloadProgress = 0.33
+                    service.isPreparing = false
+                    service.isModelLoading = false
+                }
+                let view = VStack(spacing: 28) {
+                    ModelSetupBanner()
+                    ModelLibraryCard(localTranscription: LocalTranscriptionService.shared)
+                }
+                .padding(28)
+                .frame(width: 760)
+                .background(Theme.contentBackground)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                if let image = renderer.nsImage, let tiff = image.tiffRepresentation,
+                   let data = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                    try? data.write(to: URL(fileURLWithPath: png))
+                }
+                DebugLog.append("RENDER done")
+            }
+        }
+        if let path = environment["TALKKEY_TRANSCRIBE_FILE"] {
+            Task {
+                let service = LocalTranscriptionService.shared
+                let started = Date()
+                do {
+                    try await service.loadModel(environment["TALKKEY_TRANSCRIBE_MODEL"])
+                    DebugLog.append("TRANSCRIBE loaded \(service.selectedModel) in \(String(format: "%.1f", Date().timeIntervalSince(started)))s")
+                    for file in path.split(separator: ",").map(String.init) {
+                        let t0 = Date()
+                        let result = try await service.transcribe(audioURL: URL(fileURLWithPath: file))
+                        DebugLog.append("TRANSCRIBE ok \(String(format: "%.2f", Date().timeIntervalSince(t0)))s: \(result.text)")
+                    }
+                } catch {
+                    DebugLog.append("TRANSCRIBE failed: \(error)")
+                }
+            }
+        }
         if let code = environment["TALKKEY_TRANSLATE_FIELD"],
            let target = TranslationLanguage(rawValue: code) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {

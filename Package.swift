@@ -11,7 +11,8 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "0.9.0"),
-        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.5.0")
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.5.0"),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.5")
     ],
     targets: [
         // Objective-C shim: AVFoundation raises NSExceptions that Swift cannot
@@ -25,7 +26,8 @@ let package = Package(
             dependencies: [
                 "ObjCExceptionCatcher",
                 .product(name: "WhisperKit", package: "WhisperKit"),
-                .product(name: "Sparkle", package: "Sparkle")
+                .product(name: "Sparkle", package: "Sparkle"),
+                .product(name: "FluidAudio", package: "FluidAudio")
             ],
             path: "Sources/PressToTalk",
             exclude: ["openai_whisper-small"],

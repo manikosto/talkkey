@@ -33,7 +33,7 @@ chmod +x build/$APP_NAME.app/Contents/MacOS/$APP_NAME
 
 # Copy Sparkle framework
 mkdir -p build/$APP_NAME.app/Contents/Frameworks
-cp -R .build/arm64-apple-macosx/release/Sparkle.framework build/$APP_NAME.app/Contents/Frameworks/
+cp -R .build/release/Sparkle.framework build/$APP_NAME.app/Contents/Frameworks/
 echo "✅ Copied Sparkle framework"
 
 # Add rpath for embedded frameworks

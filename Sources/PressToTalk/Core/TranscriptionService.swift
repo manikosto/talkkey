@@ -27,11 +27,13 @@ class TranscriptionService {
         // Step 1: Transcribe (offline or online with auto-fallback)
         var text: String
         var detectedLanguage: String?
+        var translatedByModel = false
 
         if settings.offlineModeEnabled {
             let offlineResult = try await transcribeOffline(audioURL: audioURL, translateToEnglish: translateTo == .english)
             text = offlineResult.text
             detectedLanguage = offlineResult.detectedLanguage
+            translatedByModel = offlineResult.translatedToEnglish
         } else {
             // Cloud mode - but check if offline fallback is available
             let localService = await LocalTranscriptionService.shared
@@ -43,6 +45,7 @@ class TranscriptionService {
                 let offlineResult = try await transcribeOffline(audioURL: audioURL, translateToEnglish: translateTo == .english)
                 text = offlineResult.text
                 detectedLanguage = offlineResult.detectedLanguage
+                translatedByModel = offlineResult.translatedToEnglish
             } else {
                 // Try cloud transcription
                 do {
@@ -54,6 +57,7 @@ class TranscriptionService {
                         let offlineResult = try await transcribeOffline(audioURL: audioURL, translateToEnglish: translateTo == .english)
                         text = offlineResult.text
                         detectedLanguage = offlineResult.detectedLanguage
+                        translatedByModel = offlineResult.translatedToEnglish
                     } else {
                         throw error
                     }
@@ -67,7 +71,7 @@ class TranscriptionService {
 
         // Step 3: Translate if requested
         if let targetLanguage = translateTo {
-            let skipTranslation = settings.offlineModeEnabled && targetLanguage == .english
+            let skipTranslation = translatedByModel && targetLanguage == .english
             if !skipTranslation {
                 text = try await TranslationService.shared.translate(
                     text: text,

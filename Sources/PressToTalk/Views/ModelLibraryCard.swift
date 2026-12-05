@@ -1,35 +1,56 @@
 import SwiftUI
 
-/// Every speech model in one list: what is installed, what it costs on disk,
-/// and per-model download / activate / delete.
+/// Settings' speech models: one light card, a row per model — a short line on
+/// what it is, and one action. The model in use carries a check.
 struct ModelLibraryCard: View {
     @ObservedObject var localTranscription: LocalTranscriptionService
-    @State private var busyModel: String?
-    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                SectionHeader(title: "Speech model", icon: "waveform")
+                Spacer()
+                Text("On this Mac · audio never leaves it")
+                    .font(.system(size: 11))
+                    .foregroundColor(Theme.textTertiary)
+            }
+
+            SpeechModelList(localTranscription: localTranscription, models: localTranscription.libraryModels)
+        }
+    }
+}
+
+/// The rows, in one card.
+struct SpeechModelList: View {
+    @ObservedObject var localTranscription: LocalTranscriptionService
+    let models: [String]
     @State private var pendingDeletion: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            header
-
+        VStack(alignment: .leading, spacing: 8) {
             VStack(spacing: 0) {
-                ForEach(Array(localTranscription.availableModels.enumerated()), id: \.element) { index, model in
+                ForEach(Array(models.enumerated()), id: \.element) { index, model in
                     if index > 0 {
-                        Divider().background(Theme.divider).padding(.leading, 52)
+                        Rectangle().fill(Theme.divider).frame(height: 1).padding(.leading, 62)
                     }
-                    row(for: model)
+                    SpeechModelRow(
+                        localTranscription: localTranscription,
+                        model: model,
+                        onDelete: { pendingDeletion = model }
+                    )
                 }
             }
-            .background(
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(Theme.card)
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.cardBorder, lineWidth: 1))
-            )
+            .background(RoundedRectangle(cornerRadius: 14).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.cardBorder, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .shadow(color: .black.opacity(0.03), radius: 10, y: 3)
 
-            if let error {
+            if let error = localTranscription.lastError {
                 Text(error)
                     .font(.system(size: 11))
                     .foregroundColor(Theme.accentRed)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
             }
         }
         .alert("Delete this model?", isPresented: Binding(
@@ -38,7 +59,13 @@ struct ModelLibraryCard: View {
         )) {
             Button("Cancel", role: .cancel) { pendingDeletion = nil }
             Button("Delete", role: .destructive) {
-                if let model = pendingDeletion { delete(model) }
+                if let model = pendingDeletion {
+                    do {
+                        try localTranscription.deleteModel(model)
+                    } catch {
+                        localTranscription.lastError = "Couldn't delete: \(error.localizedDescription)"
+                    }
+                }
                 pendingDeletion = nil
             }
         } message: {
@@ -47,163 +74,245 @@ struct ModelLibraryCard: View {
             }
         }
     }
+}
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            SectionHeader(title: "Speech models", icon: "internaldrive.fill")
-            Spacer()
-            if localTranscription.totalDiskUsage > 0 {
-                Text("\(LocalTranscriptionService.formatBytes(localTranscription.totalDiskUsage)) on disk")
-                    .font(.system(size: 11))
-                    .foregroundColor(Theme.textTertiary)
-            }
-        }
-    }
+private struct SpeechModelRow: View {
+    @ObservedObject var localTranscription: LocalTranscriptionService
+    let model: String
+    let onDelete: () -> Void
+    @State private var hovering = false
 
-    private func row(for model: String) -> some View {
-        let isInstalled = localTranscription.isModelDownloaded(model)
-        let isActive = localTranscription.isModelLoaded && localTranscription.selectedModel == model
-        let isBusy = busyModel == model
+    private var info: SpeechModelInfo { localTranscription.info(model) }
+    private var isInstalled: Bool { localTranscription.isModelDownloaded(model) }
+    private var isActive: Bool { localTranscription.selectedModel == model && isInstalled && !isBusy }
+    private var isBusy: Bool { localTranscription.busyModel == model }
+    private var isRecommended: Bool { model == LocalTranscriptionService.recommendedModel }
+    private var canPick: Bool { !isActive && localTranscription.busyModel == nil }
 
-        return HStack(spacing: 12) {
-            statusIcon(isInstalled: isInstalled, isActive: isActive, isBusy: isBusy)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                SpeechModelIcon(model: model, dimmed: !isInstalled && !isBusy)
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(localTranscription.modelDisplayName[model] ?? model)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(Theme.textPrimary)
-
-                    if isActive {
-                        Text("ACTIVE")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Theme.accentGreen))
-                    } else if model == LocalTranscriptionService.recommendedModel {
-                        Text("RECOMMENDED")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Theme.accentOrange))
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 7) {
+                        Text(info.name)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(Theme.textPrimary)
+                        if isRecommended {
+                            Text("Recommended")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundColor(Theme.accentGreen)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Theme.accentGreen.opacity(0.1)))
+                        }
                     }
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundColor(Theme.textTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
 
-                Text(subtitle(model: model, isInstalled: isInstalled, isActive: isActive, isBusy: isBusy))
-                    .font(.system(size: 11))
-                    .foregroundColor(isBusy ? Theme.accentOrange : Theme.textTertiary)
+                Spacer(minLength: 8)
+
+                trailing
             }
 
-            Spacer()
-
-            actions(model: model, isInstalled: isInstalled, isActive: isActive, isBusy: isBusy)
+            if isBusy && localTranscription.isDownloading && !localTranscription.isPreparing {
+                ThinProgressBar(value: localTranscription.downloadProgress)
+                    .padding(.leading, 48)
+                    .transition(.opacity)
+            }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-    }
-
-    private func statusIcon(isInstalled: Bool, isActive: Bool, isBusy: Bool) -> some View {
-        let tint = isActive ? Theme.accentGreen : (isInstalled ? Theme.accentBlue : Theme.textQuaternary)
-        return ZStack {
-            Circle()
-                .fill(tint.opacity(0.14))
-                .frame(width: 30, height: 30)
-
-            if isBusy {
-                if localTranscription.isDownloading && localTranscription.downloadProgress > 0 {
-                    ProgressRing(progress: localTranscription.downloadProgress, size: 16, color: Theme.accentOrange)
-                } else {
-                    Spinner(size: 16, color: Theme.accentOrange, lineWidth: 1.8)
-                }
-            } else {
-                Image(systemName: isActive ? "checkmark" : (isInstalled ? "internaldrive" : "arrow.down"))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(tint)
-            }
+        .padding(.vertical, 12)
+        .background(hovering && canPick && isInstalled ? Theme.subtleFill : Color.clear)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture { if canPick && isInstalled { localTranscription.startLoading(model) } }
+        .contextMenu {
+            if isInstalled { Button("Delete from this Mac", role: .destructive, action: onDelete) }
         }
+        .animation(.easeOut(duration: 0.15), value: hovering)
+        .animation(.easeOut(duration: 0.2), value: isBusy)
     }
 
-    private func subtitle(model: String, isInstalled: Bool, isActive: Bool, isBusy: Bool) -> String {
+    /// Size and one line on what the model is good at.
+    private var subtitle: String {
         if isBusy {
-            return isInstalled ? "Loading…" : "Downloading…"
+            if localTranscription.isModelLoading { return "Loading…" }
+            if localTranscription.isPreparing { return "Getting it ready for this Mac…" }
+            if localTranscription.isDownloading {
+                return "Downloading · \(Int((localTranscription.downloadProgress * 100).rounded()))% of \(info.size)"
+            }
+            return "Loading…"
         }
-        let quality = localTranscription.modelQualityDescription[model] ?? ""
-        if isInstalled {
-            let size = localTranscription.diskSize(of: model).map(LocalTranscriptionService.formatBytes)
-                ?? (localTranscription.modelSizeDescription[model] ?? "")
-            return isActive ? "\(quality) · \(size)" : "Installed · \(size)"
-        }
-        return "\(quality) · \(localTranscription.modelSizeDescription[model] ?? "")"
+        return [info.note, info.size].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     @ViewBuilder
-    private func actions(model: String, isInstalled: Bool, isActive: Bool, isBusy: Bool) -> some View {
+    private var trailing: some View {
         if isBusy {
-            EmptyView()
-        } else {
-            HStack(spacing: 6) {
-                if !isInstalled {
-                    actionButton("Download", icon: "arrow.down", tint: Theme.accentOrange) {
-                        load(model)
-                    }
-                } else if !isActive {
-                    actionButton("Use", icon: "bolt.fill", tint: Theme.accentGreen) {
-                        load(model)
-                    }
+            HStack(spacing: 10) {
+                if !localTranscription.isDownloading || localTranscription.isPreparing {
+                    Spinner(size: 13, color: Theme.textTertiary, lineWidth: 1.5)
                 }
-
-                if isInstalled {
-                    Button(action: { pendingDeletion = model }) {
-                        Image(systemName: "trash")
-                            .font(.system(size: 11))
-                            .foregroundColor(Theme.accentRed.opacity(0.8))
-                            .frame(width: 26, height: 24)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.accentRed.opacity(0.08)))
-                    }
-                    .buttonStyle(.plain)
-                    .help("Delete from this Mac")
+                Button(action: { localTranscription.cancelLoading() }) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(Theme.textTertiary)
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(Theme.subtleFill))
                 }
+                .buttonStyle(.plain)
+                .help("Cancel")
             }
+        } else if isActive {
+            HStack(spacing: 8) {
+                if hovering { deleteButton }
+                Label("In use", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(Theme.accentGreen)
+            }
+        } else if isInstalled {
+            HStack(spacing: 8) {
+                if hovering { deleteButton }
+                Text("Use")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(hovering ? Theme.accentBlue : Theme.textTertiary)
+            }
+        } else {
+            Button(action: { localTranscription.startLoading(model) }) {
+                Text("Download")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Theme.accentBlue)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Theme.accentBlue.opacity(0.1)))
+            }
+            .buttonStyle(.plain)
+            .disabled(localTranscription.busyModel != nil)
+            .opacity(localTranscription.busyModel != nil ? 0.4 : 1)
         }
     }
 
-    private func actionButton(_ title: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 10, weight: .semibold))
-                Text(title)
-                    .font(.system(size: 12, weight: .medium))
-            }
-            .foregroundColor(.white)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 6).fill(tint))
+    private var deleteButton: some View {
+        Button(action: onDelete) {
+            Image(systemName: "trash")
+                .font(.system(size: 11))
+                .foregroundColor(Theme.textTertiary)
+                .frame(width: 22, height: 22)
         }
         .buttonStyle(.plain)
+        .help("Delete from this Mac")
+        .transition(.opacity)
     }
+}
 
-    private func load(_ model: String) {
-        busyModel = model
-        error = nil
-        Task {
-            do {
-                try await localTranscription.loadModel(model)
-            } catch {
-                self.error = error.localizedDescription
+/// A soft tinted tile: a bolt for Parakeet, a waveform for Whisper.
+struct SpeechModelIcon: View {
+    let model: String
+    var dimmed = false
+
+    var body: some View {
+        let parakeet = model == LocalTranscriptionService.parakeetModel
+        let tint = parakeet ? Theme.accentGreen : Theme.accentBlue
+        RoundedRectangle(cornerRadius: 9)
+            .fill(tint.opacity(dimmed ? 0.06 : 0.11))
+            .frame(width: 36, height: 36)
+            .overlay(
+                Image(systemName: parakeet ? "bolt.fill" : "waveform")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(tint.opacity(dimmed ? 0.5 : 1))
+            )
+    }
+}
+
+/// First launch: the recommended model downloading by itself, in one quiet
+/// card. If it fails or is cancelled, one button tries again.
+struct ModelSetupBanner: View {
+    @ObservedObject var localService = LocalTranscriptionService.shared
+
+    private var model: String { LocalTranscriptionService.recommendedModel }
+    private var busy: Bool { localService.busyModel != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                SpeechModelIcon(model: localService.busyModel ?? model)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(busy ? "Setting up dictation" : "Dictation needs a speech model")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(Theme.textPrimary)
+                    Text(detail)
+                        .font(.system(size: 12))
+                        .foregroundColor(Theme.textSecondary)
+                }
+
+                Spacer()
+
+                if busy {
+                    Button("Cancel") { localService.cancelLoading() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12))
+                        .foregroundColor(Theme.textTertiary)
+                } else {
+                    Button(action: { localService.startLoading(model) }) {
+                        Text("Download")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 7)
+                            .background(Capsule().fill(Theme.accentBlue))
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            busyModel = nil
+
+            if busy {
+                ThinProgressBar(value: localService.isPreparing ? 1 : localService.downloadProgress)
+            }
+
+            if let error = localService.lastError, !busy {
+                Text(error)
+                    .font(.system(size: 11))
+                    .foregroundColor(Theme.accentRed)
+            }
         }
+        .padding(18)
+        .background(RoundedRectangle(cornerRadius: 16).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.cardBorder, lineWidth: 1))
+        .shadow(color: .black.opacity(0.04), radius: 12, y: 4)
     }
 
-    private func delete(_ model: String) {
-        error = nil
-        do {
-            try localTranscription.deleteModel(model)
-        } catch {
-            self.error = "Couldn't delete: \(error.localizedDescription)"
+    private var detail: String {
+        let name = localService.modelDisplayName[localService.busyModel ?? model] ?? model
+        let size = localService.info(localService.busyModel ?? model).size
+        if busy {
+            if localService.isPreparing { return "\(name) is downloaded — getting it ready for this Mac…" }
+            return "Downloading \(name) · \(Int((localService.downloadProgress * 100).rounded()))% of \(size)"
         }
+        return "\(name), \(size). It runs on this Mac; the audio never leaves it."
+    }
+}
+
+/// A slim rounded bar; lighter than the system progress view.
+struct ThinProgressBar: View {
+    let value: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.subtleFillStrong)
+                Capsule()
+                    .fill(Theme.accentBlue)
+                    .frame(width: max(4, geo.size.width * min(max(value, 0), 1)))
+            }
+        }
+        .frame(height: 4)
+        .animation(.easeOut(duration: 0.25), value: value)
     }
 }

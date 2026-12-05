@@ -1,5 +1,6 @@
 import Foundation
 import WhisperKit
+import FluidAudio
 
 enum LocalTranscriptionError: LocalizedError {
     case modelNotLoaded
@@ -10,7 +11,7 @@ enum LocalTranscriptionError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .modelNotLoaded:
-            return "Whisper model is not loaded"
+            return "Speech model is not loaded"
         case .noModelInstalled:
             return "No speech recognition model installed. Please select and download a model in Settings."
         case .transcriptionFailed(let message):
@@ -21,6 +22,21 @@ enum LocalTranscriptionError: LocalizedError {
     }
 }
 
+/// What the model list says about a model: one word for how well it hears,
+/// a line on what it is good at, and its measured word error rates.
+struct SpeechModelInfo {
+    let name: String
+    let quality: String?
+    let note: String
+    let size: String
+    /// Word error rate in percent (FLEURS for Russian, LibriSpeech for English).
+    let werRU: Double?
+    let werEN: Double?
+}
+
+/// On-device speech recognition with two engines: Parakeet TDT v3 (FluidAudio,
+/// Core ML, Apple silicon only) and Whisper (WhisperKit). A model is named by a
+/// string id — `parakeet-tdt-v3`, or a WhisperKit variant such as `tiny`.
 @MainActor
 class LocalTranscriptionService: ObservableObject {
     static let shared = LocalTranscriptionService()
@@ -28,12 +44,29 @@ class LocalTranscriptionService: ObservableObject {
     @Published var isModelLoaded = false
     @Published var isModelLoading = false
     @Published var isDownloading = false
+    /// 0…1 over the whole download (Parakeet: then compiling for this Mac).
     @Published var downloadProgress: Double = 0
-    @Published var selectedModel: String = "small"
+    /// The download is done and Core ML is compiling the model for this Mac.
+    @Published var isPreparing = false
+    /// The model a download or load is in flight for.
+    @Published var busyModel: String?
+    @Published var selectedModel: String
+
+    static let parakeetModel = "parakeet-tdt-v3"
+    static let turboModel = "large-v3-v20240930_626MB"
+    static let tinyModel = "tiny"
+
+    /// Parakeet's Core ML build needs Apple silicon.
+    static let parakeetSupported = SystemInfo.isAppleSilicon
+
+    /// What a fresh install downloads and uses.
+    static var recommendedModel: String { parakeetSupported ? parakeetModel : turboModel }
 
     private var whisperKit: WhisperKit?
+    private var parakeet: AsrManager?
+    private var loadTask: Task<Void, Error>?
 
-    /// Recently used models kept in memory so switching between per-mode
+    /// Recently used Whisper models kept in memory so switching between per-mode
     /// models doesn't pay a multi-second reload on every recording.
     private var modelCache: [String: WhisperKit] = [:]
     private var cacheOrder: [String] = []
@@ -41,8 +74,7 @@ class LocalTranscriptionService: ObservableObject {
     /// holding on a typical machine.
     private let maxCachedModels = 2
 
-    // Available models (ordered by size)
-    let availableModels = [
+    private static let whisperModels = [
         "tiny",                          // ~39 MB
         "base",                          // ~74 MB
         "small",                         // ~244 MB
@@ -52,9 +84,26 @@ class LocalTranscriptionService: ObservableObject {
         "large-v3"                       // ~1.5 GB — best quality, slowest
     ]
 
-    /// Turbo is distilled for transcription only — it was never trained on the
-    /// translate task, so it must not be used for speech translation.
+    /// Every model the app can run, best first.
+    let availableModels: [String] =
+        (LocalTranscriptionService.parakeetSupported ? [LocalTranscriptionService.parakeetModel] : [])
+        + LocalTranscriptionService.whisperModels
+
+    /// The short list the model library offers: the best model, the best
+    /// Whisper, and a small one to try with.
+    let featuredModels: [String] =
+        (LocalTranscriptionService.parakeetSupported ? [LocalTranscriptionService.parakeetModel] : [])
+        + [LocalTranscriptionService.turboModel, LocalTranscriptionService.tinyModel]
+
+    /// The featured models plus any older model still installed on this Mac.
+    var libraryModels: [String] {
+        featuredModels + availableModels.filter { !featuredModels.contains($0) && isModelDownloaded($0) }
+    }
+
+    /// Parakeet and Turbo were never trained to translate speech; a translating
+    /// mode transcribes with them and the text is translated afterwards.
     static let transcribeOnlyModels: Set<String> = [
+        parakeetModel,
         "large-v3-v20240930_626MB",
         "large-v3-v20240930"
     ]
@@ -63,47 +112,31 @@ class LocalTranscriptionService: ObservableObject {
         !Self.transcribeOnlyModels.contains(model)
     }
 
-    /// The model recommended for most people: near large-v3 accuracy at a
-    /// fraction of the size and time.
-    static let recommendedModel = "large-v3-v20240930_626MB"
-
-    // User-friendly model names
     var modelDisplayName: [String: String] {
         [
-            "tiny": "Tiny",
-            "base": "Fast",
-            "small": "Balanced",
-            "large-v3-v20240930_626MB": "Turbo",
-            "medium": "Accurate",
-            "large-v3-v20240930": "Turbo HQ",
-            "large-v3": "Maximum"
+            Self.parakeetModel: "Parakeet TDT v3",
+            "tiny": "Whisper Tiny",
+            "base": "Whisper Base",
+            "small": "Whisper Small",
+            "large-v3-v20240930_626MB": "Whisper Large v3 Turbo",
+            "medium": "Whisper Medium",
+            "large-v3-v20240930": "Whisper Turbo HQ",
+            "large-v3": "Whisper Large v3"
         ]
     }
 
     private init() {
-        // Load saved model preference, validate it's downloaded
-        if let savedModel = UserDefaults.standard.string(forKey: "selectedWhisperModel"),
-           isModelDownloadedSync(savedModel) {
-            selectedModel = savedModel
-        } else {
-            // Find any downloaded model
-            if let firstAvailable = availableModels.first(where: { isModelDownloadedSync($0) }) {
-                selectedModel = firstAvailable
-            }
-            // Otherwise keep default "small" — user will need to download
+        let saved = UserDefaults.standard.string(forKey: "selectedWhisperModel")
+        selectedModel = Self.recommendedModel
+        if let saved, isModelDownloaded(saved) {
+            selectedModel = saved
+        } else if let firstAvailable = availableModels.first(where: { isModelDownloaded($0) }) {
+            selectedModel = firstAvailable
         }
+        // Otherwise the recommended model — first launch downloads it.
     }
 
-    // WhisperKit stores models in a nested path under downloadBase
-    private var whisperKitModelBase: URL {
-        modelDirectory.appendingPathComponent("models/argmaxinc/whisperkit-coreml")
-    }
-
-    // Sync version for init
-    private func isModelDownloadedSync(_ model: String) -> Bool {
-        let modelPath = whisperKitModelBase.appendingPathComponent("openai_whisper-\(model)")
-        return FileManager.default.fileExists(atPath: modelPath.path)
-    }
+    // MARK: - Paths
 
     // Path for downloaded models (Application Support)
     var modelDirectory: URL {
@@ -113,52 +146,196 @@ class LocalTranscriptionService: ObservableObject {
         return modelDir
     }
 
+    // WhisperKit stores models in a nested path under downloadBase
+    private var whisperKitModelBase: URL {
+        modelDirectory.appendingPathComponent("models/argmaxinc/whisperkit-coreml")
+    }
+
+    /// Everything Parakeet keeps on disk lives under this folder.
+    private var parakeetRoot: URL {
+        modelDirectory.appendingPathComponent("parakeet", isDirectory: true)
+    }
+
+    /// The directory FluidAudio is given; it keeps the model in a sibling
+    /// folder named after the repository, so both stay inside `parakeetRoot`.
+    private var parakeetModelsDir: URL {
+        parakeetRoot.appendingPathComponent("v3", isDirectory: true)
+    }
+
+    private func modelPath(_ model: String) -> URL {
+        model == Self.parakeetModel
+            ? parakeetRoot
+            : whisperKitModelBase.appendingPathComponent("openai_whisper-\(model)")
+    }
+
+    // MARK: - State
+
     // Check if ANY model is available (downloaded)
     var hasAnyModel: Bool {
-        availableModels.contains { isModelDownloadedSync($0) }
+        availableModels.contains { isModelDownloaded($0) }
     }
 
     func isModelDownloaded(_ model: String) -> Bool {
-        let modelPath = whisperKitModelBase.appendingPathComponent("openai_whisper-\(model)")
-        return FileManager.default.fileExists(atPath: modelPath.path)
+        if model == Self.parakeetModel {
+            // Load-ready, not bare existence: an interrupted download leaves partial files.
+            return Self.parakeetSupported && AsrModels.modelsExist(at: parakeetModelsDir, version: .v3)
+        }
+        return FileManager.default.fileExists(atPath: modelPath(model).path)
+    }
+
+    var installedModels: [String] {
+        availableModels.filter { isModelDownloaded($0) }
+    }
+
+    // MARK: - Loading
+
+    /// Downloads (if needed) and loads `model` in the background, so the
+    /// download can be cancelled. Errors land in `lastError`.
+    @Published var lastError: String?
+
+    func startLoading(_ model: String) {
+        guard busyModel == nil else { return }
+        lastError = nil
+        loadTask = Task {
+            do {
+                try await loadModel(model)
+            } catch is CancellationError {
+                // Cancelled by the person; nothing to report.
+            } catch {
+                lastError = error.localizedDescription
+            }
+        }
+    }
+
+    /// Stops an in-flight download and removes what it left behind.
+    func cancelLoading() {
+        guard let model = busyModel, let task = loadTask else { return }
+        let wasInstalled = isModelDownloaded(model)
+        task.cancel()
+        loadTask = nil
+        if !wasInstalled, model != Self.parakeetModel {
+            // WhisperKit has no notion of a partial model; a half-downloaded
+            // folder would pass as installed.
+            try? FileManager.default.removeItem(at: modelPath(model))
+        }
+        busyModel = nil
+        isDownloading = false
+        isModelLoading = false
+        isPreparing = false
+        downloadProgress = 0
+    }
+
+    /// On first launch: nothing installed → download the recommended model.
+    func ensureDefaultModel() {
+        guard !hasAnyModel, busyModel == nil else { return }
+        startLoading(Self.recommendedModel)
     }
 
     func loadModel(_ model: String? = nil) async throws {
         let modelToLoad = model ?? selectedModel
 
-        // If already loaded with same model, skip
-        if isModelLoaded && selectedModel == modelToLoad {
+        if isModelLoaded && selectedModel == modelToLoad && loadedEngine(modelToLoad) {
             return
         }
 
         let isAlreadyDownloaded = isModelDownloaded(modelToLoad)
-
-        if isAlreadyDownloaded {
-            isModelLoading = true
-        } else {
-            isDownloading = true
-        }
+        busyModel = modelToLoad
+        if isAlreadyDownloaded { isModelLoading = true } else { isDownloading = true }
         downloadProgress = 0
+        isPreparing = false
+
+        defer {
+            if busyModel == modelToLoad {
+                busyModel = nil
+                isModelLoading = false
+                isDownloading = false
+                isPreparing = false
+            }
+        }
 
         do {
-            let engine = try await engine(for: modelToLoad)
+            if modelToLoad == Self.parakeetModel {
+                _ = try await parakeetEngine()
+            } else {
+                if !isAlreadyDownloaded {
+                    try await downloadWhisper(modelToLoad)
+                }
+                try Task.checkCancellation()
+                isPreparing = true
+                whisperKit = try await engine(for: modelToLoad)
+            }
+            try Task.checkCancellation()
 
-            whisperKit = engine
             isModelLoaded = true
             selectedModel = modelToLoad
             UserDefaults.standard.set(modelToLoad, forKey: "selectedWhisperModel")
-
-            isModelLoading = false
-            isDownloading = false
             downloadProgress = 1.0
         } catch {
-            isModelLoading = false
-            isDownloading = false
+            if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
+                throw CancellationError()
+            }
             throw LocalTranscriptionError.modelDownloadFailed(error.localizedDescription)
         }
     }
 
-    /// Returns a ready engine for `model`, reusing a cached one when possible.
+    private func loadedEngine(_ model: String) -> Bool {
+        model == Self.parakeetModel ? parakeet != nil : whisperKit != nil
+    }
+
+    func downloadModel(_ model: String) async throws {
+        try await loadModel(model)
+    }
+
+    private func downloadWhisper(_ model: String) async throws {
+        _ = try await WhisperKit.download(
+            variant: model,
+            downloadBase: modelDirectory,
+            progressCallback: { progress in
+                let fraction = progress.fractionCompleted
+                Task { @MainActor in
+                    let shared = LocalTranscriptionService.shared
+                    if shared.busyModel == model { shared.downloadProgress = fraction }
+                }
+            }
+        )
+    }
+
+    /// Parakeet, downloaded and compiled on first use, then kept in memory.
+    private func parakeetEngine() async throws -> AsrManager {
+        if let parakeet { return parakeet }
+
+        let progress: ProgressHandler = { update in
+            let fraction = update.fractionCompleted
+            let compiling: Bool
+            if case .compiling = update.phase { compiling = true } else { compiling = false }
+            Task { @MainActor in
+                let shared = LocalTranscriptionService.shared
+                guard shared.busyModel == LocalTranscriptionService.parakeetModel else { return }
+                shared.downloadProgress = max(shared.downloadProgress, fraction)
+                shared.isPreparing = compiling
+            }
+        }
+
+        let models: AsrModels
+        if AsrModels.modelsExist(at: parakeetModelsDir, version: .v3) {
+            isPreparing = true
+            models = try await AsrModels.load(from: parakeetModelsDir, version: .v3)
+        } else {
+            models = try await AsrModels.downloadAndLoad(
+                to: parakeetModelsDir,
+                version: .v3,
+                progressHandler: progress
+            )
+        }
+        try Task.checkCancellation()
+
+        let manager = AsrManager(config: .default)
+        try await manager.loadModels(models)
+        parakeet = manager
+        return manager
+    }
+
+    /// Returns a ready Whisper engine for `model`, reusing a cached one when possible.
     private func engine(for model: String) async throws -> WhisperKit {
         if let cached = modelCache[model] {
             touchCache(model)
@@ -193,65 +370,98 @@ class LocalTranscriptionService: ObservableObject {
         }
     }
 
+    private enum Engine {
+        case whisper(WhisperKit, model: String)
+        case parakeet(AsrManager)
+    }
+
+    /// The engine of the selected model, if it is loaded.
+    private func selectedEngine() throws -> Engine {
+        if selectedModel == Self.parakeetModel, let parakeet { return .parakeet(parakeet) }
+        if selectedModel != Self.parakeetModel, let whisperKit { return .whisper(whisperKit, model: selectedModel) }
+        throw LocalTranscriptionError.modelNotLoaded
+    }
+
     /// Resolves and loads the model a given mode should use, falling back to
     /// the main model when the mode has no override or its model isn't
     /// installed. Returns the engine to transcribe with.
-    private func engineForCurrentMode(translating: Bool) async throws -> WhisperKit {
+    private func engineForCurrentMode(translating: Bool) async throws -> Engine {
         let settings = SettingsManager.shared
         var wanted = settings.modelOverride(for: settings.activeHotkey) ?? selectedModel
 
-        // Turbo can't translate; silently fall back rather than emit garbage.
+        // Prefer a model that can translate speech; without one, the text is
+        // translated after transcription.
         if translating && !supportsTranslation(wanted) {
             wanted = availableModels.first { isModelDownloaded($0) && supportsTranslation($0) } ?? wanted
         }
 
         guard isModelDownloaded(wanted) else {
             // Override points at something not installed — use what we have.
-            guard let engine = whisperKit else { throw LocalTranscriptionError.modelNotLoaded }
-            return engine
+            return try selectedEngine()
         }
 
-        if wanted == selectedModel, let engine = whisperKit { return engine }
-        return try await engine(for: wanted)
+        if wanted == Self.parakeetModel { return .parakeet(try await parakeetEngine()) }
+        if wanted == selectedModel, let whisperKit { return .whisper(whisperKit, model: wanted) }
+        return .whisper(try await engine(for: wanted), model: wanted)
     }
 
-    func downloadModel(_ model: String) async throws {
-        try await loadModel(model)
-    }
+    // MARK: - Transcription
 
     struct TranscribeResult {
         let text: String
         let detectedLanguage: String?
+        /// The model itself translated the speech into English.
+        var translatedToEnglish = false
     }
 
     func transcribe(audioURL: URL, translateToEnglish: Bool = false) async throws -> TranscribeResult {
         guard hasAnyModel else { throw LocalTranscriptionError.noModelInstalled }
 
-        if whisperKit == nil || !isModelLoaded {
+        if !isModelLoaded || !loadedEngine(selectedModel) {
             try await loadModel()
         }
 
         // Each mode may pin its own model; this resolves and loads it, reusing
         // a cached engine when the mode was used recently.
-        let engine = try await engineForCurrentMode(translating: translateToEnglish)
-        return try await transcribeWith(engine, audioURL: audioURL, translateToEnglish: translateToEnglish)
+        switch try await engineForCurrentMode(translating: translateToEnglish) {
+        case .parakeet(let manager):
+            return try await transcribeWithParakeet(manager, audioURL: audioURL)
+        case .whisper(let engine, let model):
+            return try await transcribeWith(engine, model: model, audioURL: audioURL, translateToEnglish: translateToEnglish)
+        }
     }
 
-    private func transcribeWith(_ whisperKit: WhisperKit, audioURL: URL, translateToEnglish: Bool = false) async throws -> TranscribeResult {
+    /// Parakeet finds the language itself; a named language only steers it
+    /// away from tokens in the wrong script.
+    private func transcribeWithParakeet(_ manager: AsrManager, audioURL: URL) async throws -> TranscribeResult {
+        let language = SettingsManager.shared.effectiveLanguage
+        let hint = language == .auto ? nil : Language(rawValue: language.rawValue)
+        var state = try TdtDecoderState(decoderLayers: await manager.decoderLayerCount)
+        let result = try await manager.transcribe(audioURL, decoderState: &state, language: hint)
+        return TranscribeResult(
+            text: result.text.trimmingCharacters(in: .whitespacesAndNewlines),
+            detectedLanguage: hint?.rawValue
+        )
+    }
+
+    private func transcribeWith(_ whisperKit: WhisperKit, model: String, audioURL: URL, translateToEnglish: Bool = false) async throws -> TranscribeResult {
         let settings = SettingsManager.shared
 
         if !translateToEnglish && settings.effectiveLanguage == .auto {
             return try await transcribeAutoDetect(whisperKit, audioURL: audioURL)
         }
 
-        let task: DecodingTask = translateToEnglish ? .translate : .transcribe
+        // A transcribe-only model asked to translate would emit garbage;
+        // transcribe instead and let the text be translated afterwards.
+        let canTranslate = translateToEnglish && supportsTranslation(model)
+        let task: DecodingTask = canTranslate ? .translate : .transcribe
         let languageCode: String? = translateToEnglish ? nil : settings.effectiveLanguage.rawValue
 
         let options = DecodingOptions(
             task: task,
             language: languageCode,
             usePrefillPrompt: true,
-            detectLanguage: false,
+            detectLanguage: languageCode == nil && !canTranslate,
             promptTokens: primingTokens(whisperKit)
         )
 
@@ -263,7 +473,8 @@ class LocalTranscriptionService: ObservableObject {
 
         return TranscribeResult(
             text: result.text.trimmingCharacters(in: .whitespacesAndNewlines),
-            detectedLanguage: result.language
+            detectedLanguage: result.language,
+            translatedToEnglish: canTranslate
         )
     }
 
@@ -341,44 +552,30 @@ class LocalTranscriptionService: ObservableObject {
         return segments.map(\.avgLogprob).reduce(0, +) / Float(segments.count)
     }
 
-    func transcribePartial(audioSamples: [Float]) async throws -> String {
-        guard let whisperKit = whisperKit, isModelLoaded else {
-            throw LocalTranscriptionError.modelNotLoaded
-        }
-
-        let settings = SettingsManager.shared
-        let language = settings.effectiveLanguage
-        let languageCode: String? = language == .auto ? nil : language.rawValue
-
-        let options = DecodingOptions(
-            task: .transcribe,
-            language: languageCode,
-            usePrefillPrompt: true,
-            detectLanguage: languageCode == nil
-        )
-
-        let results = try await whisperKit.transcribe(audioArray: audioSamples, decodeOptions: options)
-        guard let result = results.first else {
-            return ""
-        }
-        return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
+    // MARK: - Unloading and disk
 
     func unloadModel() {
         whisperKit = nil
+        parakeet = nil
         isModelLoaded = false
     }
 
     func deleteModel(_ model: String) throws {
-        // Unload first: deleting the files under a loaded model leaves
-        // WhisperKit holding references to weights that no longer exist.
+        // Unload first: deleting the files under a loaded model leaves the
+        // engine holding references to weights that no longer exist.
+        if model == Self.parakeetModel {
+            parakeet = nil
+        } else {
+            modelCache[model] = nil
+            cacheOrder.removeAll { $0 == model }
+        }
         if model == selectedModel && isModelLoaded {
             unloadModel()
         }
 
-        let modelPath = whisperKitModelBase.appendingPathComponent("openai_whisper-\(model)")
-        if FileManager.default.fileExists(atPath: modelPath.path) {
-            try FileManager.default.removeItem(at: modelPath)
+        let path = modelPath(model)
+        if FileManager.default.fileExists(atPath: path.path) {
+            try FileManager.default.removeItem(at: path)
         }
 
         // Fall back to another installed model so offline mode keeps working.
@@ -392,8 +589,8 @@ class LocalTranscriptionService: ObservableObject {
 
     /// Bytes a downloaded model occupies, or nil when it isn't installed.
     func diskSize(of model: String) -> Int64? {
-        let path = whisperKitModelBase.appendingPathComponent("openai_whisper-\(model)")
-        guard FileManager.default.fileExists(atPath: path.path) else { return nil }
+        guard isModelDownloaded(model) else { return nil }
+        let path = modelPath(model)
 
         guard let files = FileManager.default.enumerator(
             at: path,
@@ -412,10 +609,6 @@ class LocalTranscriptionService: ObservableObject {
         availableModels.compactMap { diskSize(of: $0) }.reduce(0, +)
     }
 
-    var installedModels: [String] {
-        availableModels.filter { isModelDownloaded($0) }
-    }
-
     static func formatBytes(_ bytes: Int64) -> String {
         let formatter = ByteCountFormatter()
         formatter.allowedUnits = [.useMB, .useGB]
@@ -425,6 +618,7 @@ class LocalTranscriptionService: ObservableObject {
 
     var modelSizeDescription: [String: String] {
         [
+            Self.parakeetModel: "470 MB",
             "tiny": "39 MB",
             "base": "74 MB",
             "small": "244 MB",
@@ -437,13 +631,36 @@ class LocalTranscriptionService: ObservableObject {
 
     var modelQualityDescription: [String: String] {
         [
-            "tiny": "Fastest, rough quality",
+            Self.parakeetModel: "Fastest and most accurate · finds the language itself",
+            "tiny": "Small, to try it out · weak on Russian",
             "base": "Fast, basic quality",
             "small": "Weak on Russian and other inflected languages",
-            "large-v3-v20240930_626MB": "Near-best accuracy, fast — transcription only",
+            "large-v3-v20240930_626MB": "99 languages · slower",
             "medium": "Good accuracy, slower",
             "large-v3-v20240930": "Near-best accuracy — transcription only",
             "large-v3": "Best accuracy, handles translation, slowest"
         ]
+    }
+
+    /// Error rates measured by Orca (FLEURS for Russian, LibriSpeech for English).
+    func info(_ model: String) -> SpeechModelInfo {
+        let wer: [String: (ru: Double, en: Double)] = [
+            Self.parakeetModel: (3.4, 3.7),
+            Self.turboModel: (3.4, 4.5),
+            Self.tinyModel: (38.2, 13)
+        ]
+        let quality: [String: String] = [
+            Self.parakeetModel: "Best",
+            Self.turboModel: "Best",
+            Self.tinyModel: "Basic"
+        ]
+        return SpeechModelInfo(
+            name: modelDisplayName[model] ?? model,
+            quality: quality[model],
+            note: modelQualityDescription[model] ?? "",
+            size: modelSizeDescription[model] ?? "",
+            werRU: wer[model]?.ru,
+            werEN: wer[model]?.en
+        )
     }
 }
